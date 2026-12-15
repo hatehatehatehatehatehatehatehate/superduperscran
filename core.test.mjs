@@ -164,3 +164,24 @@ test('running out of food ends the game gracefully', () => {
   assert.ok(s.history.length <= 6, 'twelve foods make at most six fresh pairs');
 });
 
+
+test('hot potato: clock drains, right adds time, wrong takes it, zero ends the game', () => {
+  const s = C.createGame(FOODS, { mode: 'potato', seed: 7 });
+  assert.equal(s.clock, C.POTATO.startMs);
+  assert.equal(s.totalRounds, Infinity);
+  assert.equal(C.tickClock(s, 10000), true);
+  assert.equal(s.clock, 50000);
+  play(s, best);
+  assert.equal(s.clock, 53000);
+  play(s, worst);
+  assert.equal(s.clock, 48000);
+  C.tickClock(s, 1000); C.choose(s, best(s));
+  assert.equal(C.tickClock(s, 99999), true, 'clock is paused during the reveal');
+  C.advance(s);
+  assert.equal(C.tickClock(s, 99999), false);
+  assert.equal(s.phase, 'over');
+  assert.equal(s.events.at(-1).reason, 'time');
+  const t = C.createGame(FOODS, { mode: 'potato', seed: 7 });
+  t.clock = 4000; play(t, worst);
+  assert.equal(t.phase, 'over', 'a wrong answer can burn the last seconds');
+});

@@ -28,6 +28,7 @@ The top-left pill shows where answers are going right now: green means a file, y
 - **Classic**: 10 plates.
 - **Bottomless Refills**: the winning food stays on (at most 3 times), and you have 3 lives.
 - **Pass the Plate**: 2–4 players take turns on one device, 3/5/8 rounds each.
+- **Hot Potato**: a 60-second clock that only ticks while plates are on the table. Right answers add 3s, wrong ones take 5s (max 90s), and plates auto-advance. See how many you get through before it goes cold.
 - **Daily Special**: the same 10 plates for everyone on a given date. Your first score of the day is kept.
 
 **Difficulty** is set by how far apart the crowd's ratings are: House Mix (any gap), Easy Peasy (25+ points), Medium Rare (10–25), Knife's Edge (under 10). Scoring is 100 points, plus up to 50 for close calls, plus a streak bonus.
@@ -75,7 +76,7 @@ Rows with no rating or a missing image are skipped, and the build prints a warni
 ## Development
 
 ```
-node --test core.test.mjs     # 14 rule tests (pairing, difficulty, modes, scoring, answer records)
+node --test core.test.mjs     # 15 rule tests (pairing, difficulty, modes, scoring, answer records)
 node browser-test.mjs         # headless Chromium: plays classic + party games, checks the answer files,
                               # mobile layout and file://; screenshots go to screenshots/
 ```

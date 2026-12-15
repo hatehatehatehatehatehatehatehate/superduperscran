@@ -312,10 +312,43 @@ function renderHud() {
   $('hud-round').textContent = Number.isFinite(g.totalRounds) ? `Plate ${g.round} / ${g.totalRounds}` : `Plate ${g.round}`;
   $('hud-lives').hidden = g.lives === null;
   if (g.lives !== null) $('hud-lives').textContent = '❤️'.repeat(Math.max(g.lives, 0)) + '🤍'.repeat(ENDLESS_LIVES - Math.max(g.lives, 0));
+  $('hud-clock').hidden = g.clock === null;
+  if (g.clock !== null) renderClock();
   $('hud-streak').textContent = `🔥 ${p.streak}`;
   $('hud-score').textContent = g.mode === 'party' ? g.players.map(x => `${x.name}: ${x.score}`).join(' · ') : `${p.score} pts`;
+  if (g.clock !== null) return;
+  $('progress').style.transition = '';
+  $('progress').parentElement.classList.remove('hot');
   const done = Number.isFinite(g.totalRounds) ? (g.round - 1) / g.totalRounds : Math.min(g.round / 30, 1);
   $('progress').style.width = `${Math.round(done * 100)}%`;
+}
+
+/* ---------------- hot potato clock ---------------- */
+function renderClock() {
+  const g = ui.game, secs = g.clock / 1000;
+  const el = $('hud-clock');
+  el.textContent = `🥔 ${secs < 10 ? secs.toFixed(1) : Math.ceil(secs)}s`;
+  el.classList.toggle('hot', secs < 10);
+  $('progress').style.transition = 'none';
+  $('progress').style.width = `${Math.min(100, (g.clock / POTATO.startMs) * 100)}%`;
+  $('progress').parentElement.classList.toggle('hot', secs < 10);
+}
+
+function runClock() {
+  cancelAnimationFrame(runClock.raf);
+  let last = performance.now(), lastBeep = Infinity;
+  const step = now => {
+    const g = ui.game;
+    if (!g || g.clock === null || ui.screen !== 'game') return;
+    const alive = tickClock(g, now - last);
+    last = now;
+    renderClock();
+    const s = Math.ceil(g.clock / 1000);
+    if (s <= 5 && s < lastBeep && g.phase === 'choosing') { Sound.play('tick'); lastBeep = s; }
+    if (!alive) { Sound.play('wrong'); toast("Time's up! You dropped the potato 🥔", 2200); setTimeout(finishGame, 700); return; }
+    runClock.raf = requestAnimationFrame(step);
+  };
+  runClock.raf = requestAnimationFrame(step);
 }
 
 function renderRound() {
@@ -333,6 +366,7 @@ function renderRound() {
   $('verdict').innerHTML = '';
   ui.shownAt = performance.now();
   ui.busy = false;
+  if (g.clock !== null) runClock();
 }
 
 function countUp(el, to, ms = 900) {
@@ -355,6 +389,8 @@ function choosePlate(side) {
   if (!rec) { ui.busy = false; return; }
   Saver.record(rec);
   Sound.play('pick');
+  const potato = g.clock !== null;
+  if (potato) cancelAnimationFrame(runClock.raf);
   const winners = winningSides(g.pair);
   const arena = $('arena');
   arena.classList.add('revealed');
@@ -365,6 +401,17 @@ function choosePlate(side) {
     if (s === side) card.classList.add('picked');
     countUp(card.querySelector('.pct'), Number(card.querySelector('.pct').dataset.to));
   });
+  if (potato) {
+    // Hot Potato: no ceremony. Flash the result and throw the next pair on the table.
+    renderClock();
+    $('verdict').innerHTML = `<h2 class="${rec.correct ? 'good' : 'bad'} zap">${rec.correct ? `+${POTATO.rightMs / 1000}s · +${rec.points}` : `−${POTATO.wrongMs / 1000}s`}</h2>`;
+    renderHud();
+    setTimeout(() => {
+      Sound.play(rec.correct ? 'correct' : 'wrong');
+      if (ui.game === g) nextRound();
+    }, rec.correct ? 650 : 1000);
+    return;
+  }
   setTimeout(() => {
     Sound.play(rec.correct ? 'correct' : 'wrong');
     if (!rec.correct) arena.querySelector(`.card[data-side="${side}"]`).classList.add('wobble');
@@ -413,13 +460,14 @@ function finishGame() {
   const squares = g.history.map(r => (r.correct ? (r.gap < 10 ? '🟨' : '🟩') : '🟥')).join('');
   const podium = g.mode === 'party' ? `<div class="podium">${sum.standings.map((p, i) =>
     `<div><span>${['🥇', '🥈', '🥉', '🍴'][i]} ${esc(p.name)}</span><span>${p.score} pts · ${p.correct}/${p.answered}</span></div>`).join('')}</div>` : '';
+  const potatoLine = g.mode === 'potato' ? `<p class="big">🥔 Survived <b>${sum.rounds}</b> plates before it went cold</p>` : '';
   const head = g.mode === 'party' ? (sum.winner ? `${esc(sum.winner)} takes the last slice!` : "It's a tie at the table!") : esc(sum.grade.title);
   $('results-body').innerHTML = `
     <div class="grade">${sum.grade.letter}</div>
     <h2>${head}</h2>
     <p class="big">${sum.correct}/${sum.rounds} correct · <b>${sum.score}</b> pts · best streak ${sum.bestStreak}${newBest ? ' · <b style="color:var(--mustard)">New best!</b>' : ''}</p>
     <div class="squares" aria-label="Round by round results">${squares}</div>
-    ${podium}
+    ${podium}${potatoLine}
     <div class="highlights">${miniHtml('Plate of the day', sum.plateOfTheDay)}${miniHtml('Closest call you won', sum.closestCall)}</div>
     <div class="history">${g.history.map(r => `<div><span>${r.correct ? '✅' : '❌'}</span>
       <span><b>${esc(r.pickedTitle)}</b> <em>over</em> ${esc(r.otherTitle)}${g.mode === 'party' ? ` <em>· ${esc(r.player)}</em>` : ''}</span>
@@ -431,6 +479,7 @@ function finishGame() {
       <button class="ghost" id="lobby-btn">Back to the lobby</button>
     </div>`;
   $('again-btn').addEventListener('click', startGame);
+  cancelAnimationFrame(runClock.raf);
   $('lobby-btn').addEventListener('click', goLobby);
   $('share-btn').addEventListener('click', async () => {
     const text = shareText(g, GAME_TITLE);
@@ -440,6 +489,7 @@ function finishGame() {
 }
 
 function goLobby() {
+  cancelAnimationFrame(runClock.raf);
   ui.game = null;
   show('lobby');
   renderLobby();

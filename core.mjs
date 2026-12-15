@@ -6,6 +6,7 @@ export const PERCENT_SOURCES = ['scrandle', 'mensa'];
 export const MAX_PLAYERS = 4;
 export const ENDLESS_LIVES = 3;
 export const CHAMPION_LIMIT = 3;
+export const POTATO = { startMs: 60000, rightMs: 3000, wrongMs: 5000, maxMs: 90000 };
 
 export const DIFFICULTIES = {
   mixed: { label: 'House Mix', min: 0, max: Infinity, blurb: 'Any gap at all. A bit of everything.' },
@@ -19,6 +20,7 @@ export const MODES = {
   endless: { label: 'Bottomless Refills', emoji: '☕', blurb: 'Winner stays on. Three spills and you’re out.' },
   party: { label: 'Pass the Plate', emoji: '🫶', blurb: '2–4 players take turns on one device.' },
   daily: { label: 'Daily Special', emoji: '📅', blurb: 'Same ten plates for everyone today.' },
+  potato: { label: 'Hot Potato', emoji: '🥔', blurb: '60 seconds. Right +3s, wrong −5s. Don’t drop it.' },
 };
 
 // ---------------------------------------------------------------- seeded randomness
@@ -144,8 +146,9 @@ export function createGame(foods, opts = {}) {
     sessionId: opts.sessionId || `g${seed.toString(36)}`,
     sources: groupBySource(filterByCategory(foods, categoryId), opts.minPerSource ?? 8),
     players: names.map(name => ({ name: String(name).slice(0, 18) || 'Player', score: 0, correct: 0, answered: 0, streak: 0, bestStreak: 0 })),
-    totalRounds: mode === 'endless' ? Infinity : mode === 'party' ? perPlayer * names.length : opts.rounds || 10,
+    totalRounds: mode === 'endless' || mode === 'potato' ? Infinity : mode === 'party' ? perPlayer * names.length : opts.rounds || 10,
     lives: mode === 'endless' ? ENDLESS_LIVES : null,
+    clock: mode === 'potato' ? POTATO.startMs : null,
     round: 0, turn: 0, phase: 'choosing', pair: null, champion: null, championWins: 0,
     used: [], history: [], events: [],
   };
@@ -211,6 +214,9 @@ export function choose(state, side, meta = {}) {
     player.streak = 0;
     if (state.lives !== null) state.lives -= 1;
   }
+  if (state.clock !== null) {
+    state.clock = Math.min(POTATO.maxMs, Math.max(0, state.clock + (correct ? POTATO.rightMs : -POTATO.wrongMs)));
+  }
   const record = answerRecord(state, player, side, correct, gap, points, meta);
   state.history.push(record);
   if (state.mode === 'endless') {
@@ -249,16 +255,27 @@ export function answerRecord(state, player, side, correct, gap, points, meta = {
 export function advance(state) {
   if (state.phase !== 'revealed') return state.phase !== 'over';
   const outOfLives = state.lives !== null && state.lives <= 0;
-  if (outOfLives || state.round >= state.totalRounds) {
+  const outOfTime = state.clock !== null && state.clock <= 0;
+  if (outOfLives || outOfTime || state.round >= state.totalRounds) {
     state.phase = 'over';
     state.pair = null;
-    state.events.push({ type: 'over', reason: outOfLives ? 'lives' : 'rounds' });
+    state.events.push({ type: 'over', reason: outOfLives ? 'lives' : outOfTime ? 'time' : 'rounds' });
     return false;
   }
   state.turn += 1;
   return nextPair(state);
 }
 
+// Hot Potato: drain the clock while a pair is on the table. Returns false once time is up.
+export function tickClock(state, ms) {
+  if (state.clock === null || state.phase !== 'choosing') return state.phase !== 'over';
+  state.clock = Math.max(0, state.clock - Math.max(0, ms));
+  if (state.clock > 0) return true;
+  state.phase = 'over';
+  state.pair = null;
+  state.events.push({ type: 'over', reason: 'time' });
+  return false;
+}
 
 // ---------------------------------------------------------------- results
 export function standings(state) {
